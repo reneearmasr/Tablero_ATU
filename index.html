@@ -458,6 +458,14 @@ DATA.forEach(r => { r.dt = r.dv.reduce((a,b)=>a+b,0); });
 const [FY, FM, FD] = FECHA_CORTE.split('-').map(Number);
 const DIA_TXT = String(FD).padStart(2,'0') + '/' + String(FM).padStart(2,'0');
 const LAST = FM - 1;   /* mes del corte (0 = enero) */
+/* Meta del mes del corte: lo programado en el POI no puede pasar de lo que falta devengar
+   (PIM - devengado de los meses anteriores). En diciembre la meta es todo ese saldo. */
+DATA.forEach(r => {
+  const antes = r.dv.slice(0, LAST).reduce((a,b)=>a+b,0), saldo = Math.max(0, r.pim - antes);
+  r.poPOI = r.po[LAST];
+  r.po[LAST] = LAST === 11 ? saldo : Math.min(r.po[LAST], saldo);
+});
+const META_TXT = LAST === 11 ? 'saldo por devengar al cierre de noviembre (PIM − devengado ene–nov)' : 'POI inicio, sin pasar del saldo por devengar';
 const M3 = (() => { const a = []; for (let m = Math.max(0, LAST-3); m < LAST; m++) a.push(m); return a.length ? a : [LAST]; })();
 const FRAC = Math.min(1, FD / new Date(FY, LAST+1, 0).getDate());   /* fracción del mes transcurrida al corte */
 const MONTHS_LEFT = (1 - FRAC) + (11 - LAST);
@@ -941,7 +949,7 @@ function renderTable(rows){
   const T = g.reduce((s,x) => { ['n','pia','pim','ce','co','dv','sd','pg','dm'].forEach(f => s[f] = (s[f]||0) + x[f]); return s; }, {});
   T.pc = div(T.dv||0, T.pim||0); T.pm = div(T.dm||0, T.pg||0);
   const z = v => nf0.format(Math.round(v||0));
-  document.getElementById('tblNote').textContent = 'Programado = '+MESN[MES_COL]+' (POI inicio), col. '+COL_POI[MES_COL]+'. Devengado mensual = mto_devenga_'+String(MES_COL+1).padStart(2,'0')+', col. '+COL_DEV[MES_COL]+'. Avance % = Devengado mensual / Programado. Toca el encabezado de una columna para ordenar.';
+  document.getElementById('tblNote').textContent = 'Programado = meta de '+MESN[MES_COL]+': '+META_TXT+'. Devengado mensual = mto_devenga_'+String(MES_COL+1).padStart(2,'0')+', col. '+COL_DEV[MES_COL]+'. Avance % = Devengado mensual / Programado. Toca el encabezado de una columna para ordenar.';
   const head = '<thead><tr>'+COLS.map(c => '<th'+(c.m?' class="mcol"':'')+' data-k="'+c.k+'" scope="col" aria-sort="'+(state.sort.key===c.k?(state.sort.dir>0?'ascending':'descending'):'none')+'">'+esc(c.l)+' <span class="ar">'+(state.sort.key===c.k?(state.sort.dir>0?'▲':'▼'):'')+'</span></th>').join('')+'</tr></thead>';
   const body = '<tbody>'+(g.length ? g.map(x =>
     '<tr><td class="name">'+esc(x.k)+'</td><td>'+z(x.pia)+'</td><td>'+z(x.pim)+'</td><td>'+z(x.ce)+'</td><td>'+z(x.co)+'</td><td>'+z(x.dv)+'</td><td>'+z(x.sd)+'</td>'+
@@ -965,7 +973,7 @@ async function saveFile(filename, data, mime){
 }
 function downloadCSV(){
   const q = s => '"' + String(s).replace(/"/g,'""') + '"';
-  const lines = [[GROUPS[state.tblGroup],'PIA','PIM','Certificado','Comprometido','Devengado','Saldo por devengar','Avance anual (%)','Programado ('+MESN[MES_COL]+' POI)','Devengado mensual','Avance % mensual'].map(q).join(',')];
+  const lines = [[GROUPS[state.tblGroup],'PIA','PIM','Certificado','Comprometido','Devengado','Saldo por devengar','Avance anual (%)','Programado ('+MESN[MES_COL]+' meta)','Devengado mensual','Avance % mensual'].map(q).join(',')];
   tableRows.forEach(x => lines.push([q(x.k), Math.round(x.pia), Math.round(x.pim), Math.round(x.ce), Math.round(x.co), Math.round(x.dv), Math.round(x.sd), (x.pc*100).toFixed(2), Math.round(x.pg), Math.round(x.dm), x.pg > 0 ? (x.pm*100).toFixed(2) : ''].join(',')));
   saveFile('ejecucion_ATU_' + state.tblGroup + '.csv', '\ufeff' + lines.join('\r\n'), 'text/csv;charset=utf-8');
 }
@@ -1669,7 +1677,7 @@ function buildSectoristas(rows, t){
       kk('PIM a su cargo', fmtM(ts.pim), pct(div(ts.pim,t.pim),0)+' del PIM institucional') +
       kk('Devengado acumulado', fmtM(ts.dv), 'Avance '+pct(div(ts.dv,ts.pim))+' · institución '+pct(instAv), true) +
       kk('Saldo por devengar', fmtM(ts.pim-ts.dv), pct(div(ts.pim-ts.dv,ts.pim))+' del PIM · en riesgo '+fmtM(R)) +
-      kk('Programado en '+mesl, fmtM(pgT), 'POI inicio') +
+      kk('Programado en '+mesl, fmtM(pgT), LAST === 11 ? 'saldo por devengar' : 'POI inicio (tope: saldo)') +
       kk('Devengado en '+mesl, fmtM(dmT), 'al '+DIA_TXT) +
       kk('Avance mensual', pct(div(dmT,pgT)), 'institución '+pct(instM)) + '</div>';
     /* tabla por unidad orgánica */

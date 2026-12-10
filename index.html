@@ -2144,11 +2144,57 @@ function pptxPrepData(){
     fen.ce = fen.ceEsp + fen.ceRes;
   }
 
+  /* Cierre de diciembre (lámina 11): solo con cortes de diciembre. Meta 99.6% = PIM sin las cámaras de
+     videovigilancia (Donaciones y transferencias, DIR-SIGT), según la Estimación de Ejecución Anual (OPP-UP). */
+  let cierre = null;
+  if (LAST === 11){
+    const esCamara = r => /^donac/i.test(r.fu || '') && r.og === 'DIR' && r.uo === 'SIGT';
+    const nuevoC = () => ({prog:0, dic:0, pend:0, noEj:0});
+    const sumaC = (a, r) => {
+      const dt = r.dv.reduce((x, y) => x + y, 0), saldo = r.pim - dt;
+      a.prog += r.pim - (dt - r.dv[11]); a.dic += r.dv[11];
+      if (esCamara(r)) a.noEj += saldo; else a.pend += saldo;
+    };
+    const COD = {'Personal y obligaciones sociales':'2.1', 'Pensiones y otras prestaciones sociales':'2.2', 'Bienes y servicios':'2.3',
+                 'Donaciones y transferencias':'2.4', 'Otros gastos':'2.5', 'Adquisición de activos no financieros':'2.6'};
+    const CORTO_G = {'Personal y obligaciones sociales':'2.1 Personal', 'Bienes y servicios':'2.3 Bienes y servicios',
+                     'Donaciones y transferencias':'2.4 Donac. y transf.', 'Otros gastos':'2.5 Otros gastos',
+                     'Adquisición de activos no financieros':'2.6 Activos no financ.'};
+    const TOP = {'Bienes y servicios':8, 'Personal y obligaciones sociales':4, 'Adquisición de activos no financieros':9,
+                 'Otros gastos':3, 'Donaciones y transferencias':2};
+    const cortoC = c => c.replace('Subsidio económico Combustible', 'Subsidio combustible')
+      .replace('Inversiones - Concesiones F. CPAO y PKT', 'Concesiones Línea 1 (CPAO y PKT)')
+      .replace('Servicios limpieza, seguridad y vigilancia', 'Limpieza, seguridad y vigilancia');
+    const total = nuevoC(), gm = new Map();
+    let cpaoRpmo = 0;
+    DATA.forEach(r => {
+      sumaC(total, r);
+      let g = gm.get(r.ge); if (!g){ g = {...nuevoC(), ge:r.ge, cm:new Map()}; gm.set(r.ge, g); }
+      sumaC(g, r);
+      const ck = (r.c2 && r.c2 !== 'Sin dato') ? r.c2 : 'Sin concepto asignado';
+      let c = g.cm.get(ck); if (!c){ c = {...nuevoC(), k:cortoC(ck)}; g.cm.set(ck, c); }
+      sumaC(c, r);
+      if ((r.ge === 'Bienes y servicios' && r.c2 === 'RPMO') || r.c2 === 'Inversiones - Concesiones F. CPAO y PKT'){
+        const dt = r.dv.reduce((x, y) => x + y, 0); if (!esCamara(r)) cpaoRpmo += r.pim - dt;
+      }
+    });
+    const gens = [...gm.values()].map(g => {
+      const its = [...g.cm.values()].filter(c => c.prog >= 5000).sort((a, b) => b.prog - a.prog);
+      const top = TOP[g.ge] || 3, conceptos = its.slice(0, top), resto = its.slice(top);
+      if (resto.length){
+        const o = nuevoC(); resto.forEach(c => ['prog','dic','pend','noEj'].forEach(k => o[k] += c[k]));
+        conceptos.push({...o, k:'Otros conceptos (' + resto.length + ')'});
+      }
+      return {...g, nombre:(COD[g.ge] ? COD[g.ge] + ' ' : '') + g.ge, corto:CORTO_G[g.ge] || g.ge, conceptos};
+    }).filter(g => g.prog > 0).sort((a, b) => b.pend - a.pend);
+    cierre = {metaTxt:'99.6%', total, gens, cpaoRpmo};
+  }
+
   return {
     fecha: FECHA_CORTE, hora: HORA_CORTE,
     total: {pia:t.pia, pim:t.pim, ce:t.ce, co:t.co, dv:t.dv, po_set:t.poi[LAST], dv_set:t.dvm[LAST], po_oct:t.poi[9], po_nov:t.poi[10], po_dic:t.poi[11]},
     por_tipo, por_fuente, por_generica, organo_resumen, infografia_generica, infografia_organo, cuellos, top_saldo, punto_atencion,
-    alertas_tipo, tipo_intervencion, ge_avance_rank, inversiones, trimestral_inv, proyeccion, locadores, subsidios, fen,
+    alertas_tipo, tipo_intervencion, ge_avance_rank, inversiones, trimestral_inv, proyeccion, locadores, subsidios, fen, cierre,
   };
 }
 
@@ -2243,6 +2289,7 @@ async function buildDeckPPT(PptxGenJS, D){
       [D.fen?"07":"06","Proyecci\u00f3n al cierre del a\u00f1o","Programaci\u00f3n "+mes_c+"\u2013diciembre y saldo pendiente",8+fenOff],
       [D.fen?"08":"07","Estado de las inversiones","Avance financiero de los proyectos activos",9+fenOff],
       [D.fen?"09":"08","Programaci\u00f3n de inversiones por trimestre","Programado (POI) vs. ejecutado",10+fenOff]);
+    if (D.cierre) items.push([D.fen?"10":"09","Pendiente para el cierre "+D.cierre.metaTxt,"Programaci\u00f3n de diciembre y pendiente por gen\u00e9rica",11+fenOff]);
     const perCol = Math.ceil(items.length/2);
     const colW = 5.85, gap = 0.5, x0 = 0.55, y0 = 1.85, rh = perCol > 4 ? 0.84 : 1.02;
     items.forEach((it,i) => {
@@ -2862,6 +2909,62 @@ async function buildDeckPPT(PptxGenJS, D){
       {text:" a\u00fan sin ejecutar: es el periodo cr\u00edtico para cerrar el a\u00f1o seg\u00fan el POI vigente.", options:{}},
     ], {x:x3+0.16, y:y2+0.5, w:cw3-0.32, h:ch2-0.6, fontFace:FONT, fontSize:9.3, valign:"top", isTextBox:true, margin:0, lineSpacing:11.5, paraSpaceAfter:4});
     footerNote(s, "Fuente: SIAF-MPP (POI vigente por mes), al "+fechaTxt+". Cifras acumuladas por trimestre calendario. No proviene del campo espec\u00edfico de Meta MEF de inversiones, que no forma parte de esta base.");
+  }
+
+  // ===== 11. Programación de diciembre y pendiente para llegar a la meta de cierre (solo con cortes de diciembre) =====
+  /* 10/12/2026 (Nexo, a pedido de Renee). Meta de cierre 99.6% según la Estimación de Ejecución Anual (OPP-UP):
+     todo el PIM menos los recursos de las cámaras de videovigilancia (Donaciones y transferencias, DIR-SIGT).
+     Prog. dic. = PIM - devengado ene-nov; Pend. meta = PIM - devengado total (sin cámaras); % avance = dev. dic. / (prog. - cámaras). */
+  if (D.cierre){
+    const s = newSlide();
+    const CZ = D.cierre;
+    header(s, "UP | Programación de diciembre y pendiente para llegar al " + CZ.metaTxt);
+    subtitle(s, ["Seguimiento al " + fechaTxt, "Concepto por genérica de gasto", "S/ millones"]);
+    const m2 = v => (v / 1e6).toLocaleString("en-US", {minimumFractionDigits:2, maximumFractionDigits:2});
+    const av = x => div(x.dic, x.prog - x.noEj);
+    const xs = [0.45, 2.96, 5.47, 7.98, 10.49];
+    CZ.gens.slice(0, 5).forEach((g, i) => {
+      const x = xs[i], y = 1.32, w = 2.39, h = 0.82;
+      card(s, x, y, w, h);
+      s.addText(g.corto.toUpperCase(), {x:x+0.16, y:y+0.07, w:w-0.3, h:0.22, fontFace:FONT, fontSize:9.5, bold:true, color:MUTED, isTextBox:true, margin:0});
+      s.addText("S/ " + nfM(g.pend) + " M", {x:x+0.16, y:y+0.29, w:w-0.3, h:0.32, fontFace:FONT, fontSize:19, bold:true, color:AMBER, isTextBox:true, margin:0});
+      s.addText("prog. S/ " + nfM(g.prog) + " M · avance " + pct(av(g), 1), {x:x+0.16, y:y+0.6, w:w-0.3, h:0.2, fontFace:FONT, fontSize:8.5, color:MUTED, isTextBox:true, margin:0});
+    });
+    const HEADC = ["Genérica / concepto", "Prog. dic.", "Pend. meta", "% avance"];
+    const hd = HEADC.map((t, i) => ({text:t, options:{bold:true, color:WHITE, fill:{color:NAVY}, fontSize:8.3, align:i ? "right" : "left", fontFace:FONT, valign:"middle"}}));
+    const fila = (nombre, x, tipo) => {
+      const grupo = tipo === "g", tot = tipo === "t";
+      const o = {fontFace:FONT, fontSize:8, valign:"middle", bold:grupo || tot, color:tot ? WHITE : (grupo ? NAVY : INK)};
+      if (grupo) o.fill = {color:"E6EDF5"};
+      if (tot) o.fill = {color:NAVY};
+      return [{text:(tipo === "c" ? "   " : "") + nombre, options:{...o, align:"left", color:tot ? WHITE : NAVY}},
+              {text:m2(x.prog), options:{...o, align:"right"}}, {text:m2(x.pend), options:{...o, align:"right"}},
+              {text:pct(av(x), 1), options:{...o, align:"right"}}];
+    };
+    const bloque = g => [fila(g.nombre, g, "g"), ...g.conceptos.map(c => fila(c.k, c, "c"))];
+    const porNom = new Map(CZ.gens.map(g => [g.ge, g]));
+    const izq = [hd], der = [hd];
+    ["Bienes y servicios", "Personal y obligaciones sociales"].forEach(k => porNom.has(k) && izq.push(...bloque(porNom.get(k))));
+    ["Adquisición de activos no financieros", "Otros gastos", "Donaciones y transferencias"].forEach(k => porNom.has(k) && der.push(...bloque(porNom.get(k))));
+    CZ.gens.filter(g => !["Bienes y servicios", "Personal y obligaciones sociales", "Adquisición de activos no financieros", "Otros gastos", "Donaciones y transferencias"].includes(g.ge))
+      .forEach(g => der.push(...bloque(g)));
+    der.push(fila("Total para el " + CZ.metaTxt, CZ.total, "t"));
+    const rH = 0.17, tw = [3.27, 1.07, 0.97, 0.77];
+    const optT = {colW:tw, rowH:rH, border:{type:"solid", color:LINE, pt:0.5}, margin:[0.01, 0.05, 0.01, 0.05], autoPage:false};
+    s.addTable(izq, {...optT, x:0.45, y:2.27});
+    s.addTable(der, {...optT, x:6.8, y:2.27});
+    const yb = 2.27 + rH * izq.length + 0.08, hb = Math.max(0.6, 5.88 - yb);
+    card(s, 0.45, yb, 6.08, hb);
+    const T = CZ.total, cr = CZ.cpaoRpmo;
+    s.addText([
+      {text:"● ", options:{color:NAVY}}, {text:"Programación de diciembre: S/ " + nfM(T.prog) + " M. ", options:{bold:true, color:NAVY}},
+      {text:"Al " + D.fecha.slice(8, 10) + "." + D.fecha.slice(5, 7) + " se devengaron S/ " + nfM(T.dic) + " M (avance " + pct(av(T), 1) + ").", options:{breakLine:true}},
+      {text:"● ", options:{color:AMBER}}, {text:"Pendiente para el " + CZ.metaTxt + ": S/ " + nfM(T.pend) + " M; ", options:{bold:true, color:NAVY}},
+      {text:"no se incluyen S/ " + nfM(T.noEj) + " M de las cámaras (donaciones).", options:{breakLine:true}},
+      {text:"● ", options:{color:RED}}, {text:"CPAO y RPMO ", options:{bold:true, color:NAVY}},
+      {text:"concentran S/ " + nfM(cr) + " M (" + pct(div(cr, T.pend), 1) + " de lo pendiente).", options:{}},
+    ], {x:0.6, y:yb, w:5.85, h:hb, fontFace:FONT, fontSize:9, color:INK, valign:"middle", isTextBox:true, margin:0, paraSpaceAfter:2});
+    footerNote(s, "Fuente: SIAF-MPP, base al " + fechaTxt + " (" + D.hora + "); meta según la Estimación de Ejecución Anual " + CZ.metaTxt + " (OPP-UP). Prog. dic. = PIM – devengado de enero a noviembre. Pend. meta = programación – devengado de diciembre – cámaras de videovigilancia. % avance = devengado de diciembre / (programación – cámaras).");
   }
 
   const blob = await pres.write("blob");

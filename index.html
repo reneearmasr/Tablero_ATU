@@ -928,6 +928,7 @@ const COLS = [
   {k:'pia',l:'PIA'},
   {k:'pim',l:'PIM'},
   {k:'ce', l:'Certificado'},
+  {k:'sc', l:'PIM sin certificar'},
   {k:'co', l:'Comprometido'},
   {k:'dv', l:'Devengado'},
   {k:'sd', l:'Saldo por devengar'},
@@ -945,22 +946,22 @@ function pctCell(p, ok){
 function renderTable(rows){
   const gk = state.tblGroup;
   COLS[0].l = GROUPS[gk];
-  let g = groupBy(rows, gk).map(x => ({...x, sd:x.pim-x.dv, pc:div(x.dv,x.pim), pm:div(x.dm,x.pg)}));
+  let g = groupBy(rows, gk).map(x => ({...x, sc:x.pim-x.ce, sd:x.pim-x.dv, pc:div(x.dv,x.pim), pm:div(x.dm,x.pg)}));
   const q = state.q.trim().toLowerCase();
   if (q) g = g.filter(x => x.k.toLowerCase().includes(q));
   const {key, dir} = state.sort;
   g.sort((x,y) => key === 'k' ? dir * x.k.localeCompare(y.k,'es') : dir * (x[key]-y[key]) || x.k.localeCompare(y.k,'es'));
   tableRows = g;
-  const T = g.reduce((s,x) => { ['n','pia','pim','ce','co','dv','sd','pg','dm'].forEach(f => s[f] = (s[f]||0) + x[f]); return s; }, {});
+  const T = g.reduce((s,x) => { ['n','pia','pim','ce','sc','co','dv','sd','pg','dm'].forEach(f => s[f] = (s[f]||0) + x[f]); return s; }, {});
   T.pc = div(T.dv||0, T.pim||0); T.pm = div(T.dm||0, T.pg||0);
   const z = v => nf0.format(Math.round(v||0));
   document.getElementById('tblNote').textContent = 'Programado = meta de '+MESN[MES_COL]+': '+META_TXT+'. Devengado mensual = mto_devenga_'+String(MES_COL+1).padStart(2,'0')+', col. '+COL_DEV[MES_COL]+'. Avance % = Devengado mensual / Programado. Toca el encabezado de una columna para ordenar.';
   const head = '<thead><tr>'+COLS.map(c => '<th'+(c.m?' class="mcol"':'')+' data-k="'+c.k+'" scope="col" aria-sort="'+(state.sort.key===c.k?(state.sort.dir>0?'ascending':'descending'):'none')+'">'+esc(c.l)+' <span class="ar">'+(state.sort.key===c.k?(state.sort.dir>0?'▲':'▼'):'')+'</span></th>').join('')+'</tr></thead>';
   const body = '<tbody>'+(g.length ? g.map(x =>
-    '<tr><td class="name">'+esc(x.k)+'</td><td>'+z(x.pia)+'</td><td>'+z(x.pim)+'</td><td>'+z(x.ce)+'</td><td>'+z(x.co)+'</td><td>'+z(x.dv)+'</td><td>'+z(x.sd)+'</td>'+
+    '<tr><td class="name">'+esc(x.k)+'</td><td>'+z(x.pia)+'</td><td>'+z(x.pim)+'</td><td>'+z(x.ce)+'</td><td>'+z(x.sc)+'</td><td>'+z(x.co)+'</td><td>'+z(x.dv)+'</td><td>'+z(x.sd)+'</td>'+
     '<td>'+pctCell(x.pc, true)+'</td><td class="mcol">'+z(x.pg)+'</td><td class="mcol2">'+z(x.dm)+'</td><td>'+pctCell(x.pm, x.pg > 0)+'</td></tr>'
-  ).join('') : '<tr><td colspan="11" style="text-align:left;color:var(--muted)">Sin resultados.</td></tr>')+'</tbody>';
-  const foot = '<tfoot><tr><td>Total</td><td>'+z(T.pia)+'</td><td>'+z(T.pim)+'</td><td>'+z(T.ce)+'</td><td>'+z(T.co)+'</td><td>'+z(T.dv)+'</td><td>'+z(T.sd)+'</td><td><div class="pc"><span style="width:auto">'+pct(T.pc||0)+'</span></div></td><td class="mcol">'+z(T.pg)+'</td><td>'+z(T.dm)+'</td><td><div class="pc"><span style="width:auto">'+((T.pg||0) > 0 ? pct(T.pm) : '—')+'</span></div></td></tr></tfoot>';
+  ).join('') : '<tr><td colspan="12" style="text-align:left;color:var(--muted)">Sin resultados.</td></tr>')+'</tbody>';
+  const foot = '<tfoot><tr><td>Total</td><td>'+z(T.pia)+'</td><td>'+z(T.pim)+'</td><td>'+z(T.ce)+'</td><td>'+z(T.sc)+'</td><td>'+z(T.co)+'</td><td>'+z(T.dv)+'</td><td>'+z(T.sd)+'</td><td><div class="pc"><span style="width:auto">'+pct(T.pc||0)+'</span></div></td><td class="mcol">'+z(T.pg)+'</td><td>'+z(T.dm)+'</td><td><div class="pc"><span style="width:auto">'+((T.pg||0) > 0 ? pct(T.pm) : '—')+'</span></div></td></tr></tfoot>';
   document.getElementById('tbl').innerHTML = head + body + foot;
 }
 async function saveFile(filename, data, mime){
@@ -978,8 +979,8 @@ async function saveFile(filename, data, mime){
 }
 function downloadCSV(){
   const q = s => '"' + String(s).replace(/"/g,'""') + '"';
-  const lines = [[GROUPS[state.tblGroup],'PIA','PIM','Certificado','Comprometido','Devengado','Saldo por devengar','Avance anual (%)','Programado ('+MESN[MES_COL]+' meta)','Devengado mensual','Avance % mensual'].map(q).join(',')];
-  tableRows.forEach(x => lines.push([q(x.k), Math.round(x.pia), Math.round(x.pim), Math.round(x.ce), Math.round(x.co), Math.round(x.dv), Math.round(x.sd), (x.pc*100).toFixed(2), Math.round(x.pg), Math.round(x.dm), x.pg > 0 ? (x.pm*100).toFixed(2) : ''].join(',')));
+  const lines = [[GROUPS[state.tblGroup],'PIA','PIM','Certificado','PIM sin certificar','Comprometido','Devengado','Saldo por devengar','Avance anual (%)','Programado ('+MESN[MES_COL]+' meta)','Devengado mensual','Avance % mensual'].map(q).join(',')];
+  tableRows.forEach(x => lines.push([q(x.k), Math.round(x.pia), Math.round(x.pim), Math.round(x.ce), Math.round(x.sc), Math.round(x.co), Math.round(x.dv), Math.round(x.sd), (x.pc*100).toFixed(2), Math.round(x.pg), Math.round(x.dm), x.pg > 0 ? (x.pm*100).toFixed(2) : ''].join(',')));
   saveFile('ejecucion_ATU_' + state.tblGroup + '.csv', '\ufeff' + lines.join('\r\n'), 'text/csv;charset=utf-8');
 }
 

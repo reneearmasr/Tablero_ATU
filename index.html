@@ -57,7 +57,9 @@ button,input,select{font-family:inherit;font-size:inherit;color:inherit}
 
 /* Contenido */
 main{max-width:1440px;margin:0 auto;padding:22px 28px 40px}
-.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.kpis{display:grid;grid-template-columns:repeat(20,minmax(0,1fr));gap:14px}
+.kpis .kpi{grid-column:span 5}
+.kpis .kpi:nth-child(-n+5){grid-column:span 4}
 .kpi{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px 14px;position:relative}
 .kpi .l{color:var(--muted);font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px}
 .kpi .l i{width:9px;height:9px;border-radius:50%;display:inline-block}
@@ -126,6 +128,8 @@ td.name{white-space:normal;min-width:140px;max-width:260px;line-height:1.3}
 
 @media (max-width:1100px){
   .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpis .kpi,.kpis .kpi:nth-child(-n+5){grid-column:auto}
+  .kpis .kpi:last-child{grid-column:1/-1}
   .s3,.s4,.s5,.s6,.s7{grid-column:span 12}
   .s4.half,.s3.half{grid-column:span 6}
 }
@@ -618,6 +622,7 @@ function renderKPIs(t){
     kpiCard({l:'PIA', v:t.pia, c:C.slate, s:'Presupuesto institucional de apertura'}),
     kpiCard({l:'PIM', v:t.pim, c:C.navy2, s:(t.mo>=0?'+':'−')+fmtM(Math.abs(t.mo))+' en modificaciones ('+pct(div(t.mo,t.pia))+' sobre el PIA)'}),
     kpiCard({l:'Certificado', v:t.ce, c:C.blue, s:pct(div(t.ce,t.pim))+' del PIM', p:div(t.ce,t.pim)}),
+    kpiCard({l:'PIM sin certificar', v:t.pim-t.ce, c:'#8DB4E8', s:pct(div(t.pim-t.ce,t.pim))+' del PIM', p:Math.max(0,div(t.pim-t.ce,t.pim))}),
     kpiCard({l:'Comprometido', v:t.co, c:C.violet, s:pct(div(t.co,t.pim))+' del PIM', p:div(t.co,t.pim)}),
     kpiCard({l:'Devengado', v:t.dv, c:C.teal, s:pct(div(t.dv,t.pim))+' del PIM', p:div(t.dv,t.pim), hero:true}),
     kpiCard({l:'Girado', v:t.gi, c:C.amber, s:pct(div(t.gi,t.dv))+' del devengado', p:div(t.gi,t.dv)}),

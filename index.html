@@ -393,6 +393,7 @@ td.name{white-space:normal;min-width:140px;max-width:260px;line-height:1.3}
       <label for="tblGroup" style="color:var(--muted);font-weight:600">Agrupar por</label>
       <select id="tblGroup"></select>
       <input type="search" id="tblQ" placeholder="Buscar en la tabla" aria-label="Buscar en la tabla">
+      <button class="btn primary" id="xlsxDet" type="button" title="Descargar en Excel la tabla tal como la ves">Descargar Excel</button>
       <button class="btn primary" id="csv" type="button">Descargar CSV</button>
     </div>
   </div>
@@ -982,6 +983,61 @@ function downloadCSV(){
   const lines = [[GROUPS[state.tblGroup],'PIA','PIM','Certificado','PIM sin certificar','Comprometido','Devengado','Saldo por devengar','Avance anual (%)','Programado ('+MESN[MES_COL]+' meta)','Devengado mensual','Avance % mensual'].map(q).join(',')];
   tableRows.forEach(x => lines.push([q(x.k), Math.round(x.pia), Math.round(x.pim), Math.round(x.ce), Math.round(x.sc), Math.round(x.co), Math.round(x.dv), Math.round(x.sd), (x.pc*100).toFixed(2), Math.round(x.pg), Math.round(x.dm), x.pg > 0 ? (x.pm*100).toFixed(2) : ''].join(',')));
   saveFile('ejecucion_ATU_' + state.tblGroup + '.csv', '\ufeff' + lines.join('\r\n'), 'text/csv;charset=utf-8');
+}
+
+/* Descarga en Excel (.xlsx) la tabla Detalle tal como se ve: agrupación, filtros, búsqueda y orden.
+   Total con SUBTOTAL(9): suma solo las filas visibles al filtrar en Excel. Si la librería no carga, baja el CSV. */
+async function downloadDetalleXLSX(){
+  if (!tableRows.length){ alert('No hay datos para descargar con estos filtros.'); return; }
+  const filas = tableRows.slice(), grupo = GROUPS[state.tblGroup], clave = state.tblGroup, busca = state.q.trim(), filtros = filtrosTexto();
+  const btn = document.getElementById('xlsxDet'); btn.disabled = true;
+  try {
+    let ExcelJS;
+    try { ExcelJS = await loadExcelJS(); } catch(e) { ExcelJS = null; }
+    if (!ExcelJS){ alert('No se pudo cargar el generador de Excel (revisa tu internet). Se descargará en CSV.'); downloadCSV(); return; }
+    const r2 = v => Math.round((v || 0) * 100) / 100;
+    const HEAD = [grupo, 'PIA', 'PIM', 'Certificado', 'PIM sin certificar', 'Comprometido', 'Devengado', 'Saldo por devengar', 'Avance anual', 'Programado ' + MESN[MES_COL], 'Devengado ' + MESN[MES_COL], 'Avance ' + MESN[MES_COL]];
+    const KEYS = ['pia','pim','ce','sc','co','dv','sd','pc','pg','dm','pm'];
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Detalle', {views: [{state: 'frozen', xSplit: 1, ySplit: 5}], pageSetup: {orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '5:5'}});
+    ws.columns = HEAD.map((h, i) => ({width: i === 0 ? 46 : (i === 8 || i === 11 ? 12 : 17)}));
+    ws.addRow(['Detalle de ejecución presupuestal por ' + grupo.toLowerCase()]).font = {bold: true, size: 14, color: {argb: 'FF16324F'}};
+    ws.addRow(['Datos al ' + fmtFecha(FECHA_CORTE) + ', ' + HORA_CORTE + ' · Montos en soles']);
+    ws.addRow([filtros + (busca ? ' · Búsqueda: ' + busca : '')]);
+    ws.addRow([]);
+    const hr = ws.addRow(HEAD);
+    hr.height = 34;
+    hr.eachCell(c => {
+      c.fill = {type: 'pattern', pattern: 'solid', fgColor: {argb: 'FF16324F'}};
+      c.font = {bold: true, color: {argb: 'FFFFFFFF'}};
+      c.alignment = {vertical: 'middle', horizontal: 'center', wrapText: true};
+    });
+    filas.forEach(x => ws.addRow([x.k].concat(KEYS.map(k => k === 'pc' ? x.pc : k === 'pm' ? (x.pg > 0 ? x.pm : null) : r2(x[k])))));
+    const ini = 6, ult = 5 + filas.length;
+    ws.autoFilter = {from: {row: 5, column: 1}, to: {row: ult, column: HEAD.length}};
+    const tot = ws.addRow(['Total']), L = j => String.fromCharCode(64 + j);
+    const suma = k => filas.reduce((s,x) => s + (x[k] || 0), 0);
+    KEYS.forEach((k, i) => {
+      const j = i + 2;
+      if (k === 'pc' || k === 'pm'){
+        const num = k === 'pc' ? 'G' : 'K', den = k === 'pc' ? 'C' : 'J', a = suma(k === 'pc' ? 'dv' : 'dm'), b = suma(k === 'pc' ? 'pim' : 'pg');
+        tot.getCell(j).value = {formula: 'IF(' + den + tot.number + '>0,' + num + tot.number + '/' + den + tot.number + ',"")', result: b > 0 ? a / b : ''};
+      } else tot.getCell(j).value = {formula: 'SUBTOTAL(9,' + L(j) + ini + ':' + L(j) + ult + ')', result: r2(suma(k))};
+    });
+    for (let f = ini; f <= ult + 1; f++){
+      ws.getCell(f, 1).alignment = {wrapText: true, vertical: 'middle'};
+      for (let j = 2; j <= HEAD.length; j++) ws.getCell(f, j).numFmt = (j === 9 || j === 12) ? '0.0%' : '#,##0';
+    }
+    tot.eachCell(c => {
+      c.font = {bold: true};
+      c.fill = {type: 'pattern', pattern: 'solid', fgColor: {argb: 'FFE2E8F0'}};
+      c.border = {top: {style: 'thin', color: {argb: 'FF16324F'}}};
+    });
+    const tipo = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const buf = await wb.xlsx.writeBuffer();
+    await saveFile('ejecucion_ATU_' + clave + '_' + FECHA_CORTE + '.xlsx', new Blob([buf], {type: tipo}), tipo);
+  } catch(e) { console.error(e); alert('No se pudo generar el Excel. Prueba con Descargar CSV.'); }
+  finally { btn.disabled = false; }
 }
 
 /* ===== Análisis (texto dinámico) ===== */
@@ -1988,6 +2044,7 @@ document.getElementById('tbl').addEventListener('click', e => {
   renderTable(filterRows());
 });
 document.getElementById('csv').addEventListener('click', downloadCSV);
+document.getElementById('xlsxDet').addEventListener('click', downloadDetalleXLSX);
 bindSeg('segInv', v => { state.invGroup = v; update(); });
 
 /* ===== Presentación ejecutiva (PPTX): se genera en el navegador, con los mismos datos del tablero ===== */
@@ -3316,7 +3373,7 @@ function crearAsistente(T, OPT){
     {t: 'Reporte de sectoristas', k: /\bsectorist.*\b(pdf|reporte|hoja)|\b(pdf|reporte).*sectorist/, r: 'Pulsa <b>Reporte de sectoristas (PDF)</b>: genera una hoja por sectorista con sus unidades, avance acumulado y mensual, saldo en riesgo y alertas. En la ventana de impresión elige <b>Guardar como PDF</b>.'},
     {t: 'Resumen ejecutivo (PDF)', k: /\bresumen ejecutivo\b|\bpdf\b(?!.*sectorist)|\bimprimir\b/, r: 'Pulsa <b>Resumen ejecutivo (PDF)</b>. Se abre la ventana de impresión: en destino elige <b>Guardar como PDF</b>. Usa los filtros que tengas aplicados.'},
     {t: 'Presentación PPT', k: /\bppt\b|\bpowerpoint\b|\bpresentacion\b|\bdiapositiva/, r: 'Pulsa <b>Descargar PPT</b>: arma una presentación ejecutiva de 10 diapositivas con los datos del corte. Necesita conexión a internet y tarda unos segundos.'},
-    {t: 'Descargar CSV', k: /\bcsv\b|\bexcel\b|\bexportar\b|\bdescargar (la )?tabla\b/, r: 'En la sección <b>Detalle</b>, pulsa <b>Descargar CSV</b> para exportar la tabla tal como la ves (con su agrupación y filtros). Se abre directamente en Excel.'},
+    {t: 'Descargar la tabla', k: /\bcsv\b|\bexcel\b|\bexportar\b|\bdescargar (la )?tabla\b/, r: 'En la sección <b>Detalle</b>, pulsa <b>Descargar Excel</b> para bajar la tabla tal como la ves (con su agrupación y filtros), con formato y totales. También puedes usar <b>Descargar CSV</b>.'},
     {t: 'Tabla de detalle', k: /\bdetalle\b|\bagrupar\b|\btabla\b|\bcolumnas?\b/, r: 'La sección <b>Detalle</b> tiene el selector <b>Agrupar por</b> (unidad orgánica, órgano, proyecto o línea, actividad) y botones para mostrar PIM, certificado, comprometido o devengado.'},
     {t: 'Comparar cortes', k: /\bcomparar\b|\bcorte anterior\b|\bvariacion\b|\bcargar corte\b|\bdescargar corte\b|\bjson\b/, r: 'En <b>Avance desde el corte anterior y cuellos de botella</b> usa el selector <b>Comparar con</b> para elegir un corte previo y ver cuánto variaron el devengado y el comprometido. Con <b>Descargar corte actual</b> guardas una foto de los datos y con <b>Cargar corte (.json)</b> la vuelves a usar.'},
     {t: 'Formato 12-B', k: /\b12-?b\b|\bavance fisico\b|\bportal de seguimiento\b/, r: 'En la sección <b>Inversiones</b>, pulsa <b>Cargar formato 12-B (PDF)</b> y sube el PDF del Portal de Seguimiento (o un Excel/CSV con CUI y avance físico). El tablero agrega el avance físico de cada inversión.'},

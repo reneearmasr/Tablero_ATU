@@ -456,7 +456,7 @@ const FILTERS = [
 /* código de la genérica de gasto, solo para mostrar en el filtro */
 const GE_COD = {'Personal y obligaciones sociales':'2.1', 'Bienes y servicios':'2.3', 'Donaciones y transferencias':'2.4', 'Otros gastos':'2.5', 'Adquisición de activos no financieros':'2.6'};
 const fLabel = (k, v) => k === 'ge' && GE_COD[v] ? GE_COD[v] + ' ' + v : v;
-const GROUPS = {uo:'Unidad orgánica', og:'Órgano', ge:'Genérica de gasto', fu:'Fuente de financiamiento', pr:'Programa presupuestal', ti:'Actividades / Inversiones', ca:'Categoría de gasto', oe:'Objetivo estratégico (OEI)', c2:'Concepto de gasto', cl:'Clasificador'};
+const GROUPS = {uo:'Unidad orgánica', og:'Órgano', ge:'Genérica de gasto', fu:'Fuente de financiamiento', pr:'Programa presupuestal', ti:'Actividades / Inversiones', ca:'Categoría de gasto', oe:'Objetivo estratégico (OEI)', c2:'Concepto de gasto', cd:'Detalle', cl:'Clasificador'};
 
 /* ===== Preparación de datos ===== */
 DATA.forEach(r => { r.dt = r.dv.reduce((a,b)=>a+b,0); });
